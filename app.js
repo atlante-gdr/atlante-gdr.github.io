@@ -28,7 +28,6 @@ const livelli = [
   {id: 'forze', nome: 'Forze armate', on: true, master: true}
 ];
 const stato = Object.fromEntries(livelli.map(l => [l.id, l.on]));
-try { Object.assign(stato, JSON.parse(localStorage.getItem('mappa1970-livelli-3') || '{}')); } catch (e) {}
 const citta = n => L?.citta?.[n]?.[0] || centro[n];
 const ultimo = () => turno === D.storico.length - 1;
 
@@ -150,6 +149,7 @@ function creaMappa(master) {
           'hillshade-shadow-color': ['rgba(0,0,0,.55)', 'rgba(0,0,0,.25)', 'rgba(0,0,0,.18)', 'rgba(0,0,0,.12)'],
           'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 9, 0.6, 13, 0.45]}},
         {id: 'vicini-f', type: 'fill', source: 'vicini', paint: {'fill-color': '#05070a', 'fill-opacity': 0.3}},
+        {id: 'esteri-f', type: 'fill', source: 'vicini', filter: ['in', ['get', 'nome'], ['literal', []]], paint: {'fill-color': '#888', 'fill-opacity': 0.45, 'fill-antialias': false}},
         {id: 'vicini-l', type: 'line', source: 'vicini', paint: {'line-color': 'rgba(225,218,205,.38)', 'line-width': 0.9, 'line-dasharray': [3, 2]}},
         {id: 'prov-f', type: 'fill', source: 'prov', paint: {
           'fill-antialias': false,
@@ -338,6 +338,8 @@ function sistemaEtichette() {
   const pad = 4;
   const urta = r => occupati.some(o => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad);
   const urtaStretto = r => occupati.some(o => r.left < o.right + 1 && r.right > o.left - 1 && r.top < o.bottom + 1 && r.bottom > o.top - 1);
+  // anche i pannelli sopra la mappa contano come posti occupati
+  ['testata', 'turni', 'scheda'].forEach(id => { const el = $(id); if (el && !el.hidden) occupati.push(el.getBoundingClientRect()); });
   const fissi = [...marcatori.capitali, ...marcatori.conquiste, ...Object.values(marcatori.province)];
   fissi.forEach(m => { if (m._vis) occupati.push(m.getElement().getBoundingClientRect()); });
   marcatori.forze.forEach(m => { if (m._vis && m.getElement().style.display !== 'none') occupati.push(m.getElement().getBoundingClientRect()); });
@@ -423,6 +425,9 @@ function colora() {
   }).filter(Boolean);
   mappa.getSource('trattati').setData({type: 'FeatureCollection', features: linee});
   coloraRivendicazioni();
+  const esteri = evidenziata != null ? D.territori_esteri?.[evidenziata] || [] : [];
+  mappa.setFilter('esteri-f', ['in', ['get', 'nome'], ['literal', esteri]]);
+  if (esteri.length) mappa.setPaintProperty('esteri-f', 'fill-color', faz[evidenziata].colore);
   applicaLivelli();
 }
 
@@ -496,17 +501,6 @@ function applicaLivelli() {
   sistemaEtichette();
 }
 
-function disegnaLivelli() {
-  const master = D.versione === 'master';
-  $('livelli').innerHTML = livelli.filter(l => !l.master || master).map(l =>
-    `<label><input type="checkbox" id="liv-${l.id}" ${stato[l.id] ? 'checked' : ''}> ${esc(l.nome)}</label>`).join('') +
-    `<p class="gruppo">Clicca su una fazione per vederne le province, i patti e (a tratteggio) i territori rivendicati; clicca sul mare per tornare alla vista generale.${master ? ' ⚔ divisioni, ✈ stormi, ⚓ flotte.' : ''}</p>`;
-  livelli.forEach(l => $('liv-' + l.id)?.addEventListener('change', e => {
-    stato[l.id] = e.target.checked;
-    try { localStorage.setItem('mappa1970-livelli-3', JSON.stringify(stato)); } catch (er) {}
-    applicaLivelli();
-  }));
-}
 
 function chipProvincia(n) {
   const f = faz[proprietari[n]];
@@ -665,11 +659,8 @@ function impostaRicerca() {
 }
 
 $('chiudi-scheda').addEventListener('click', chiudiScheda);
-$('apri-livelli').addEventListener('click', () => {
-  const l = $('livelli'); l.hidden = !l.hidden; $('apri-livelli').setAttribute('aria-expanded', String(!l.hidden));
-});
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('scheda').hidden) chiudiScheda(); });
 
-avvia().then(() => { disegnaLivelli(); impostaRicerca(); impostaTurni(); })
+avvia().then(() => { impostaRicerca(); impostaTurni(); })
   .catch(err => { $('attesa').textContent = 'Non riesco a caricare la mappa: ' + err.message; });
 }
