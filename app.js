@@ -33,7 +33,7 @@ const ultimo = () => turno === D.storico.length - 1;
 
 // giochi.json elenca i GDR disponibili; ognuno ha la sua cartella con dati, confini e rilievo
 async function avvia() {
-  const carica = u => fetch(u).then(r => { if (!r.ok) throw Error(u); return r.json(); });
+  const carica = u => fetch(u, {cache: 'no-cache'}).then(r => { if (!r.ok) throw Error(u); return r.json(); });
   const giochi = await carica('giochi.json');
   G = giochi.find(g => '#' + g.id === location.hash) || giochi[0];
   CART = 'giochi/' + G.id + '/';
@@ -65,7 +65,7 @@ async function avvia() {
 
 // Dati Master cifrati con AES-GCM; la chiave si ricava dalla password con PBKDF2 (SHA-256).
 async function apriMaster(pw) {
-  const r = await fetch(CART + 'master.cifrato');
+  const r = await fetch(CART + 'master.cifrato', {cache: 'no-cache'});
   if (!r.ok) throw Error('dati Master assenti');
   const c = await r.json(), b64 = x => Uint8Array.from(atob(x), ch => ch.charCodeAt(0));
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
