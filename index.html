@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mappa dei GDR</title>
+<meta name="claude:search" content="Mappa interattiva dei giochi di ruolo geopolitici, a partire da un'Italia divisa nel 1970; un menù sceglie il gioco. Le province sono colorate secondo la fazione che le controlla, su un rilievo scuro ad alta risoluzione; una password apre la vista del Master con forze armate e accordi segreti; cliccando una provincia o una fazione si apre la sua scheda, e si possono accendere livelli per capitali, porti, aeroporti, trattati e forze armate. Somiglia a una mappa geopolitica dei territori controllati di fatto, con una barra per scorrere i turni.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css" rel="stylesheet">
+<link href="stile.css" rel="stylesheet">
+</head>
+<body>
+<div id="mappa" aria-label="Mappa del GDR divisa tra le fazioni"></div>
+
+<header id="testata">
+  <label class="scelta-gdr"><span class="vis-nascosto">GDR da mostrare</span>
+    <select id="gdr" aria-label="GDR da mostrare"><option>Caricamento…</option></select></label>
+  <p><span id="data-gioco"></span> <button id="versione" class="etichetta" type="button"></button></p>
+  <form id="accesso" class="pannello" hidden>
+    <label for="password">Password del Master</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="tasto" type="submit">Entra</button>
+    <output id="accesso-msg"></output>
+  </form>
+  <div class="ricerca">
+    <input id="cerca" type="search" placeholder="Cerca provincia o fazione" autocomplete="off" aria-label="Cerca una provincia o una fazione">
+    <ul id="risultati" class="pannello" hidden></ul>
+  </div>
+</header>
+
+<aside id="scheda" class="pannello" hidden>
+  <button id="chiudi-scheda" class="tasto-icona" aria-label="Chiudi la scheda">×</button>
+  <div id="contenuto-scheda"></div>
+</aside>
+
+<div id="comandi">
+  <button id="apri-livelli" class="tasto" aria-expanded="false" aria-controls="livelli">Livelli</button>
+  <div id="livelli" class="pannello" hidden></div>
+</div>
+
+<footer id="turni" hidden>
+  <button id="turno-prec" class="tasto-icona" aria-label="Turno precedente">‹</button>
+  <div class="cursore">
+    <input id="turno" type="range" min="0" max="0" value="0" aria-label="Turno da mostrare">
+    <div id="tacche"></div>
+  </div>
+  <button id="turno-succ" class="tasto-icona" aria-label="Turno successivo">›</button>
+  <output id="turno-data"></output>
+</footer>
+
+<div id="suggerimento" role="tooltip" hidden></div>
+<div id="attesa">Caricamento della mappa…</div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
