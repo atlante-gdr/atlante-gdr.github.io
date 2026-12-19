@@ -42,7 +42,7 @@ async function avvia() {
   sel.innerHTML = giochi.map(g => `<option value="${esc(g.id)}">${esc(g.nome)}</option>`).join('');
   sel.value = G.id;
   sel.addEventListener('change', () => { location.hash = sel.value; location.reload(); });
-  document.title = 'Mappa ' + G.nome;
+  document.title = 'Atlante GDR · ' + G.nome;
   const nomi = ['dati.json', 'territori.geojson', 'confini.geojson', 'vicini.json', 'rivendicazioni.geojson', 'luoghi.json'];
   [D, P, E, V, R, L] = await Promise.all(nomi.map(u => carica(CART + u)));
   const pw = sessionStorage.getItem('master-' + G.id);

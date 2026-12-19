@@ -1,4 +1,4 @@
-# Mappa dei GDR
+# Atlante GDR
 
 Mappa interattiva dei giochi di ruolo geopolitici (per ora: Italia 1970).
 
