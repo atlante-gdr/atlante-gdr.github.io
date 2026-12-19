@@ -15,7 +15,7 @@ const ICONA = {Divisione: '⚔', Stormo: '✈', Flotta: '⚓', Armata: '★', "C
 const TRATTATO = {alleanza: 'Alleanza', non_aggressione: 'Patto di non aggressione'};
 const BREVE_TR = {alleanza: 'Alleanza', non_aggressione: 'Non aggressione'};
 
-let D, P, E, V, mappa, pronta = false;
+let D, P, E, V, R, mappa, pronta = false;
 let turno = 0, proprietari = {}, evidenziata = null, selezionata = null, soci = new Map();
 const faz = {}, prov = {}, centro = {};
 const marcatori = {province: {}, capitali: [], forze: [], conquiste: [], mari: [], vicini: [], fazioni: []};
@@ -43,8 +43,8 @@ async function avvia() {
   sel.value = G.id;
   sel.addEventListener('change', () => { location.hash = sel.value; location.reload(); });
   document.title = 'Mappa ' + G.nome;
-  const nomi = ['dati.json', 'territori.geojson', 'confini.geojson', 'vicini.json'];
-  [D, P, E, V] = await Promise.all(nomi.map(u => carica(CART + u)));
+  const nomi = ['dati.json', 'territori.geojson', 'confini.geojson', 'vicini.json', 'rivendicazioni.geojson'];
+  [D, P, E, V, R] = await Promise.all(nomi.map(u => carica(CART + u)));
   const pw = sessionStorage.getItem('master-' + G.id);
   if (pw) {
     try { D = await apriMaster(pw); } catch (e) { sessionStorage.removeItem('master-' + G.id); }
@@ -130,7 +130,8 @@ function creaMappa(master) {
         vicini: {type: 'geojson', data: V.stati},
         prov: {type: 'geojson', data: P, promoteId: 'nome'},
         confini: {type: 'geojson', data: E},
-        trattati: {type: 'geojson', data: {type: 'FeatureCollection', features: []}}
+        trattati: {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
+        riv: {type: 'geojson', data: R}
       },
       layers: [
         {id: 'fondo', type: 'background', paint: {'background-color': '#16263a'}},
@@ -175,6 +176,7 @@ function creaMappa(master) {
   mappa.addControl(new maplibregl.AttributionControl({compact: true}), 'bottom-left');
   mappa.on('load', () => {
     pronta = true;
+    aggiungiRivendicazioni();
     mappa.fitBounds(G.vista, {padding: paddingMappa(), animate: false});
     creaMarcatori(master);
     colora();
@@ -382,7 +384,42 @@ function colora() {
     return {type: 'Feature', properties: {tipo}, geometry: {type: 'LineString', coordinates: arco(centro[a.capitale], centro[b.capitale])}};
   }).filter(Boolean);
   mappa.getSource('trattati').setData({type: 'FeatureCollection', features: linee});
+  coloraRivendicazioni();
   applicaLivelli();
+}
+
+// Territori rivendicati dalla fazione scelta: tratteggio continuo (senza confini interni) e un unico contorno
+const NESSUNA = ['==', ['get', 'fazione'], -1];
+function tratteggio(colore) {
+  const k = 24, cv = document.createElement('canvas'); cv.width = cv.height = k;
+  const cx = cv.getContext('2d');
+  cx.strokeStyle = colore; cx.globalAlpha = 0.85; cx.lineWidth = 3;
+  for (const o of [-k, 0, k]) { cx.beginPath(); cx.moveTo(o, k); cx.lineTo(o + k, 0); cx.stroke(); }
+  return cx.getImageData(0, 0, k, k);
+}
+function aggiungiRivendicazioni() {
+  mappa.addImage('tratteggio', tratteggio('#ffffff'), {pixelRatio: 2});
+  const opaco = ['case', ['boolean', ['feature-state', 'riv'], false], 1, 0];
+  mappa.addLayer({id: 'riv-f', type: 'fill', source: 'prov', paint: {'fill-pattern': 'tratteggio', 'fill-opacity': opaco, 'fill-antialias': false}}, 'prov-l');
+  mappa.addLayer({id: 'riv-x', type: 'fill', source: 'riv', filter: ['all', ['==', ['get', 'tipo'], 'extra'], NESSUNA], paint: {'fill-pattern': 'tratteggio', 'fill-antialias': false}}, 'prov-l');
+  mappa.addLayer({id: 'riv-ombra', type: 'line', source: 'riv', filter: ['all', ['==', ['get', 'tipo'], 'contorno'], NESSUNA],
+    layout: {'line-join': 'round'}, paint: {'line-color': '#000', 'line-opacity': 0.55, 'line-width': 4.5, 'line-blur': 1.5}}, 'prov-l');
+  mappa.addLayer({id: 'riv-l', type: 'line', source: 'riv', filter: ['all', ['==', ['get', 'tipo'], 'contorno'], NESSUNA],
+    layout: {'line-join': 'round'}, paint: {'line-color': '#fff', 'line-width': 2.2, 'line-dasharray': [2.5, 1.5]}}, 'prov-l');
+}
+function coloraRivendicazioni() {
+  if (!mappa.getLayer('riv-f')) return;
+  const r = evidenziata != null && D.rivendicazioni?.[evidenziata], dentro = new Set(r ? r.province : []);
+  P.features.forEach(f => { const n = f.properties.nome; mappa.setFeatureState({source: 'prov', id: n}, {riv: dentro.has(n) && proprietari[n] !== evidenziata}); });
+  const filtro = ['==', ['get', 'fazione'], r ? evidenziata : -1];
+  mappa.setFilter('riv-x', ['all', ['==', ['get', 'tipo'], 'extra'], filtro]);
+  mappa.setFilter('riv-l', ['all', ['==', ['get', 'tipo'], 'contorno'], filtro]);
+  mappa.setFilter('riv-ombra', ['all', ['==', ['get', 'tipo'], 'contorno'], filtro]);
+  if (r) {
+    const c = faz[evidenziata]?.colore || '#ffffff';
+    mappa.updateImage('tratteggio', tratteggio(c));
+    mappa.setPaintProperty('riv-l', 'line-color', c);
+  }
 }
 
 function arco(a, b) {
@@ -419,7 +456,7 @@ function disegnaLivelli() {
   const master = D.versione === 'master';
   $('livelli').innerHTML = livelli.filter(l => !l.master || master).map(l =>
     `<label><input type="checkbox" id="liv-${l.id}" ${stato[l.id] ? 'checked' : ''}> ${esc(l.nome)}</label>`).join('') +
-    `<p class="gruppo">Clicca su una fazione per vederne le province e i patti; clicca sul mare per tornare alla vista generale.${master ? ' ⚔ divisioni, ✈ stormi, ⚓ flotte.' : ''}</p>`;
+    `<p class="gruppo">Clicca su una fazione per vederne le province, i patti e (a tratteggio) i territori rivendicati; clicca sul mare per tornare alla vista generale.${master ? ' ⚔ divisioni, ✈ stormi, ⚓ flotte.' : ''}</p>`;
   livelli.forEach(l => $('liv-' + l.id)?.addEventListener('change', e => {
     stato[l.id] = e.target.checked;
     try { localStorage.setItem('mappa1970-livelli-3', JSON.stringify(stato)); } catch (er) {}
@@ -523,6 +560,7 @@ function apriFazione(id, vola) {
       <dt>Classifica</dt><dd>${f.classifica ? f.classifica + 'º' + var_ : 'non in classifica'}</dd>
       <dt>Allineamento</dt><dd>${esc(f.allineamento || '—')}</dd>
       <dt>Ideologia</dt><dd>${esc(f.ideologia || '—')}</dd>
+      ${D.rivendicazioni?.[f.id] ? `<dt>Rivendica</dt><dd>${esc(D.rivendicazioni[f.id].testo)}</dd>` : ''}
       ${f.obiettivo ? `<dt>Obiettivo</dt><dd>${esc(f.obiettivo)}</dd>` : ''}
     </dl>
     <h3>Patti e alleanze</h3>${tr.length ? `<ul class="lista">${tr.map(([altro, tipo]) => `<li><i class="linea ${tipo === 'alleanza' ? 'all' : 'na'}"></i> ${chipFazione(altro)}<br><span class="min">${esc(TRATTATO[tipo] || tipo)}${dal(altro) ? ' dal ' + esc(dal(altro)) : ''}</span></li>`).join('')}</ul>` : '<p class="min">Nessun patto in vigore.</p>'}
