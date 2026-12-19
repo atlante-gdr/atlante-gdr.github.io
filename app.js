@@ -15,10 +15,10 @@ const ICONA = {Divisione: '⚔', Stormo: '✈', Flotta: '⚓', Armata: '★', "C
 const TRATTATO = {alleanza: 'Alleanza', non_aggressione: 'Patto di non aggressione'};
 const BREVE_TR = {alleanza: 'Alleanza', non_aggressione: 'Non aggressione'};
 
-let D, P, E, V, R, mappa, pronta = false;
+let D, P, E, V, R, L, mappa, pronta = false;
 let turno = 0, proprietari = {}, evidenziata = null, selezionata = null, soci = new Map();
 const faz = {}, prov = {}, centro = {};
-const marcatori = {province: {}, capitali: [], forze: [], conquiste: [], mari: [], vicini: [], fazioni: []};
+const marcatori = {province: {}, nomi: {}, basi: [], capitali: [], forze: [], conquiste: [], mari: [], vicini: [], fazioni: []};
 const livelli = [
   {id: 'fazioni', nome: 'Nomi delle fazioni', on: true},
   {id: 'capitali', nome: 'Capitali', on: true},
@@ -29,6 +29,7 @@ const livelli = [
 ];
 const stato = Object.fromEntries(livelli.map(l => [l.id, l.on]));
 try { Object.assign(stato, JSON.parse(localStorage.getItem('mappa1970-livelli-3') || '{}')); } catch (e) {}
+const citta = n => L?.citta?.[n]?.[0] || centro[n];
 const ultimo = () => turno === D.storico.length - 1;
 
 // giochi.json elenca i GDR disponibili; ognuno ha la sua cartella con dati, confini e rilievo
@@ -43,8 +44,8 @@ async function avvia() {
   sel.value = G.id;
   sel.addEventListener('change', () => { location.hash = sel.value; location.reload(); });
   document.title = 'Mappa ' + G.nome;
-  const nomi = ['dati.json', 'territori.geojson', 'confini.geojson', 'vicini.json', 'rivendicazioni.geojson'];
-  [D, P, E, V, R] = await Promise.all(nomi.map(u => carica(CART + u)));
+  const nomi = ['dati.json', 'territori.geojson', 'confini.geojson', 'vicini.json', 'rivendicazioni.geojson', 'luoghi.json'];
+  [D, P, E, V, R, L] = await Promise.all(nomi.map(u => carica(CART + u)));
   const pw = sessionStorage.getItem('master-' + G.id);
   if (pw) {
     try { D = await apriMaster(pw); } catch (e) { sessionStorage.removeItem('master-' + G.id); }
@@ -233,12 +234,19 @@ function marcatore(lngLat, html, classe, opzioni = {}) {
 function creaMarcatori(master) {
   V.etichette.features.forEach(f => marcatori.vicini.push(marcatore(f.geometry.coordinates, esc(f.properties.nome), 'ets').addTo(mappa)));
   Object.entries(MARI).forEach(([n, c]) => marcatori.mari.push(marcatore(c, esc(n), 'etm')));
-  // nome della provincia con porto e aeroporto: si vedono solo per la fazione scelta
+  // capoluogo (puntino e nome), porti e aeroporti nella loro posizione reale: si vedono solo per la fazione scelta
+  const apri = (m, n) => { m.getElement().addEventListener('click', ev => { ev.stopPropagation(); apriProvincia(n); }); m._prov = n; return m; };
   D.province.forEach(p => {
-    const basi = (p.porto ? `<span title="${esc(p.porto)}">⚓</span>` : '') + (p.aeroporto ? `<span title="${esc(p.aeroporto)}">✈</span>` : '');
-    const m = marcatore(centro[p.nome], `<span class="etp">${esc(p.nome)}</span>${basi ? `<span class="icone">${basi}</span>` : ''}`, 'prov-et');
-    m.getElement().addEventListener('click', ev => { ev.stopPropagation(); apriProvincia(p.nome); });
-    marcatori.province[p.nome] = m;
+    const n = p.nome;
+    marcatori.province[n] = apri(marcatore(citta(n), '', 'pt'), n);
+    marcatori.nomi[n] = apri(marcatore(citta(n), esc(L?.citta?.[n]?.[1] || n), 'etp'), n);
+    const basi = [...(p.porto ? (L?.porti?.[n] || [centro[n]]).map(c => [c, '⚓', p.porto]) : []),
+                  ...(p.aeroporto ? (L?.aeroporti?.[n] || [centro[n]]).map(c => [c, '✈', p.aeroporto]) : [])];
+    basi.forEach(([c, s, t]) => {
+      const m = apri(marcatore(c, s, 'base' + (s === '⚓' ? ' porto' : '')), n);
+      m.getElement().title = t;
+      marcatori.basi.push(m);
+    });
   });
   const viste = new Set();
   D.conquiste.forEach(c => {
@@ -257,6 +265,7 @@ function ridisegnaFazioni() {
   [...marcatori.fazioni, ...marcatori.capitali].forEach(m => m.remove());
   marcatori.fazioni = []; marcatori.capitali = [];
   Object.values(marcatori.province).forEach(m => m.getElement().classList.remove('capitale'));
+  Object.values(marcatori.nomi).forEach(m => m.getElement().classList.remove('capitale'));
   D.fazioni.forEach(f => {
     const mie = Object.keys(proprietari).filter(n => proprietari[n] === f.id);
     if (!mie.length) return;
@@ -278,7 +287,9 @@ function ridisegnaFazioni() {
     m._fazione = f.id; m._peso = mie.length;
     marcatori.fazioni.push(m);
     if (f.capitale && proprietari[f.capitale] === f.id && centro[f.capitale]) {
-      const c = marcatore(centro[f.capitale], `<span class="st">★</span><span class="cn">${esc(f.capitale)}</span>`, 'cap', {anchor: 'left', offset: [-7, 0]});
+      marcatori.province[f.capitale]?.getElement().classList.add('capitale');
+      marcatori.nomi[f.capitale]?.getElement().classList.add('capitale');
+      const c = marcatore(citta(f.capitale), `<span class="st">★</span><span class="cn">${esc(f.capitale)}</span>`, 'cap', {anchor: 'left', offset: [-7, 0]});
       c.getElement().title = `${f.capitale}, capitale di ${f.nome}`;
       c.getElement().addEventListener('click', ev => { ev.stopPropagation(); apriProvincia(f.capitale, false); });
       c._fazione = f.id;
@@ -326,7 +337,34 @@ function sistemaEtichette() {
   const occupati = [];
   const pad = 4;
   const urta = r => occupati.some(o => r.left < o.right + pad && r.right > o.left - pad && r.top < o.bottom + pad && r.bottom > o.top - pad);
-  [...marcatori.capitali, ...marcatori.conquiste].forEach(m => { if (m._vis) occupati.push(m.getElement().getBoundingClientRect()); });
+  const urtaStretto = r => occupati.some(o => r.left < o.right + 1 && r.right > o.left - 1 && r.top < o.bottom + 1 && r.bottom > o.top - 1);
+  const fissi = [...marcatori.capitali, ...marcatori.conquiste, ...Object.values(marcatori.province)];
+  fissi.forEach(m => { if (m._vis) occupati.push(m.getElement().getBoundingClientRect()); });
+  marcatori.forze.forEach(m => { if (m._vis && m.getElement().style.display !== 'none') occupati.push(m.getElement().getBoundingClientRect()); });
+  const sposta = (r0, dx, dy) => ({left: r0.left + dx, right: r0.right + dx, top: r0.top + dy, bottom: r0.bottom + dy});
+  // porti e aeroporti: nella posizione giusta, o spostati di poco attorno se il posto è già preso
+  const giro = [[0, 0]];
+  for (const rag of [16, 26, 38]) for (let i = 0; i < 12; i++) giro.push([Math.round(rag * Math.cos(i * Math.PI / 6)), Math.round(rag * Math.sin(i * Math.PI / 6))]);
+  marcatori.basi.forEach(m => {
+    if (!m._vis) return;
+    m.setOffset([0, 0]);
+    const r0 = m.getElement().getBoundingClientRect();
+    const ok = giro.find(([dx, dy]) => !urtaStretto(sposta(r0, dx, dy))) || [0, 0];
+    m.setOffset(ok);
+    occupati.push(m.getElement().getBoundingClientRect());
+  });
+  // nomi dei capoluoghi: accanto al puntino, dal lato libero; se non c'è posto il nome si nasconde
+  Object.values(marcatori.nomi).forEach(m => {
+    if (!m._vis) return;
+    const el = m.getElement();
+    m.setOffset([0, 0]); el.style.visibility = '';
+    const r0 = el.getBoundingClientRect(), w = r0.width / 2 + 7, h = r0.height / 2 + 6;
+    const cand = [[w, 0], [-w, 0], [0, -h], [0, h], [w, -h], [-w, -h], [w, h], [-w, h], [w + 10, 0], [-w - 10, 0], [0, -h - 10], [0, h + 10]];
+    const ok = cand.find(([dx, dy]) => !urtaStretto(sposta(r0, dx, dy)));
+    if (!ok) { el.style.visibility = 'hidden'; return; }
+    m.setOffset(ok);
+    occupati.push(el.getBoundingClientRect());
+  });
   marcatori.fazioni.forEach(m => {
     if (!m._vis) return;
     m.setOffset([0, 0]);
@@ -381,7 +419,7 @@ function colora() {
   const linee = [...soci.entries()].map(([id, tipo]) => {
     const a = faz[evidenziata], b = faz[id];
     if (!a || !b || !centro[a.capitale] || !centro[b.capitale]) return null;
-    return {type: 'Feature', properties: {tipo}, geometry: {type: 'LineString', coordinates: arco(centro[a.capitale], centro[b.capitale])}};
+    return {type: 'Feature', properties: {tipo}, geometry: {type: 'LineString', coordinates: arco(citta(a.capitale), citta(b.capitale))}};
   }).filter(Boolean);
   mappa.getSource('trattati').setData({type: 'FeatureCollection', features: linee});
   coloraRivendicazioni();
@@ -444,7 +482,13 @@ function applicaLivelli() {
     m.getElement().querySelector('.t').textContent = tipo ? BREVE_TR[tipo] || tipo : '';
   });
   marcatori.capitali.forEach(m => mostra(m, stato.capitali && modo(m._fazione) !== 'x'));
-  D.province.forEach(p => mostra(marcatori.province[p.nome], (evidenziata != null && proprietari[p.nome] === evidenziata) || p.nome === selezionata));
+  const mostraProv = n => (evidenziata != null && proprietari[n] === evidenziata) || n === selezionata;
+  D.province.forEach(p => {
+    const cap = marcatori.province[p.nome].getElement().classList.contains('capitale') && stato.capitali;
+    mostra(marcatori.province[p.nome], mostraProv(p.nome) && !cap);
+    mostra(marcatori.nomi[p.nome], mostraProv(p.nome) && !cap);
+  });
+  marcatori.basi.forEach(m => mostra(m, mostraProv(m._prov)));
   marcatori.mari.forEach(m => mostra(m, stato.mari));
   marcatori.conquiste.forEach(m => mostra(m, stato.conquiste && ultimo() && visibile(m._prov)));
   marcatori.forze.forEach(m => mostra(m, stato.forze && ultimo() && D.versione === 'master' && (MARI[m._luogo] || visibile(m._luogo))));
